@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HCMC OPS V15.1: IMG ADJUSTED</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <style>
+        /* --- [CORE THEME] --- */
+        :root {
+            --bg-color: #000000;
+            --main-green: #00ff33; 
+            --alert-red: #ff3333;
+            --agent-orange: #ffaa00; 
+            --font-tactical: 'Consolas', 'Monaco', 'Courier New', monospace;
+        }
+
+        body { 
+            margin: 0; padding: 0; 
+            background-color: var(--bg-color); 
+            color: var(--main-green); 
+            font-family: var(--font-tactical); 
+            overflow: hidden; 
+            display: flex;
+            height: 100vh;
+        }
+
+        /* --- [SIDEBAR] --- */
+        #sidebar { 
+            width: 380px; 
+            background: #050505; 
+            border-right: 2px solid var(--main-green); 
+            display: flex; flex-direction: column; 
+            padding: 20px;
+            box-sizing: border-box;
+            z-index: 20;
+            box-shadow: 10px 0 30px rgba(0,0,0,0.8);
+        }
+
+        h2 { 
+            margin: 0 0 5px 0; font-size: 20px; letter-spacing: 2px; 
+            border-bottom: 1px solid var(--main-green); padding-bottom: 10px;
+            text-shadow: 0 0 5px var(--main-green);
+        }
+
+        .status-text { font-size: 11px; color: var(--main-green); opacity: 0.7; margin-bottom: 20px; }
+
+        /* Input Area */
+        .input-group { 
+            margin-bottom: 15px; 
+            border: 1px dashed #333;
+            padding: 10px;
+            background: rgba(0, 255, 51, 0.02);
+        }
+        
+        label { font-size: 10px; display: block; margin-bottom: 5px; opacity: 0.8; letter-spacing: 1px; color:#aaa;}
+        
+        input[type="number"], input[type="text"] { 
+            width: 100%; background: #000; border: 1px solid #333; 
+            color: var(--main-green); padding: 8px; font-family: var(--font-tactical);
+            box-sizing: border-box; outline: none; margin-bottom: 8px;
+            font-size: 14px;
+        }
+        
+        input:focus { 
+            border-color: var(--main-green); 
+            box-shadow: 0 0 8px rgba(0, 255, 51, 0.4); 
+            background: #001100;
+        }
+
+        button { 
+            width: 100%; padding: 12px; 
+            background: #001100; border: 1px solid var(--main-green); 
+            color: var(--main-green); font-weight: bold; cursor: pointer;
+            text-transform: uppercase; margin-top: 5px; transition: 0.2s;
+            letter-spacing: 1px;
+        }
+        button:hover { background: var(--main-green); color: #000; box-shadow: 0 0 15px var(--main-green); }
+
+        /* Log Styling */
+        #log-container { 
+            flex: 1; overflow-y: auto; 
+            margin-top: 20px; 
+            border-top: 1px dashed #333; padding-top: 10px; 
+        }
+        
+        .log-entry { 
+            font-size: 13px; 
+            border-left: 4px solid var(--main-green); 
+            padding-left: 15px; margin-bottom: 10px; 
+            background: rgba(0, 255, 51, 0.05); 
+            padding: 12px;
+            opacity: 0; 
+            animation: slideIn 0.3s forwards; 
+        }
+        
+        @keyframes slideIn { 
+            from { opacity: 0; transform: translateX(-10px); } 
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        /* ★ 이미지 스타일 수정: 크기 줄임 및 가운데 정렬 ★ */
+        .evidence-img {
+            display: block; 
+            margin-top: 10px;
+            max-width: 200px; /* 너비를 200px로 제한 */
+            margin-left: auto; /* 가운데 정렬 */
+            margin-right: auto; /* 가운데 정렬 */
+            border: 2px solid #fff; 
+            background: #fff; 
+            padding: 2px;
+            filter: contrast(1.1);
+        }
+
+        .log-meta { font-size: 11px; opacity: 0.8; display:flex; justify-content:space-between; margin-bottom:6px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 4px;}
+
+        /* --- [MAP] --- */
+        #map-container { position: relative; flex: 1; height: 100%; background: #000; }
+        #map { width: 100%; height: 100%; background: #000; }
+        
+        /* Night Vision Filter */
+        .leaflet-tile-pane { 
+            filter: invert(100%) grayscale(100%) brightness(0.7) sepia(100%) hue-rotate(50deg) saturate(300%) contrast(1.4);
+        }
+        .leaflet-control-container { display: none; }
+
+        /* HUD Overlay */
+        .radar-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 400;
+            background: radial-gradient(circle, transparent 30%, rgba(0, 255, 51, 0.05) 31%, transparent 32%),
+                        radial-gradient(circle, transparent 60%, rgba(0, 255, 51, 0.05) 61%, transparent 62%);
+            box-shadow: inset 0 0 100px #000;
+        }
+        .crosshair-h { position: absolute; top: 50%; left: 0; width: 100%; height: 1px; background: rgba(0, 255, 51, 0.3); z-index: 400; pointer-events: none; }
+        .crosshair-v { position: absolute; left: 50%; top: 0; height: 100%; width: 1px; background: rgba(0, 255, 51, 0.3); z-index: 400; pointer-events: none; }
+
+        /* Markers */
+        .tactical-marker { position: relative; width: 50px; height: 50px; }
+        .tactical-marker::before, .tactical-marker::after {
+            content: ''; position: absolute; background: var(--alert-red);
+            top: 50%; left: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 10px var(--alert-red);
+        }
+        .tactical-marker::before { width: 40px; height: 2px; } 
+        .tactical-marker::after { width: 2px; height: 40px; }
+        .tactical-ring {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            border: 2px solid var(--alert-red); border-radius: 50%; animation: pulse-spin 2s infinite linear;
+        }
+        @keyframes pulse-spin { 
+            0% { transform: scale(0.6) rotate(0deg); opacity: 0.8;} 
+            100% { transform: scale(1.2) rotate(360deg); opacity: 0;}
+        }
+        .leaflet-popup-content-wrapper { background: rgba(0,0,0,0.9); border: 1px solid var(--main-green); color: var(--main-green); border-radius: 0; font-family: var(--font-tactical); }
+        .leaflet-popup-tip { background: var(--main-green); }
+
+    </style>
+</head>
+<body>
+
+    <div id="sidebar">
+        <h2>헬로월드 맵(feat 김박사)</h2>
+        <div class="status-text">IMG_SIZE: OPTIMIZED (V15 BASE)</div>
+
+        <label>TARGET COORDINATES (SEARCH MODE)</label>
+        <div class="input-group">
+            <input type="number" id="latInput" placeholder="Lat (Try: 10.72197)" step="any">
+            <input type="number" id="lngInput" placeholder="Lng (Try: 106.73250)" step="any">
+            <button onclick="manualScan()">[ EXECUTE JUMP ]</button>
+        </div>
+
+        <div id="review-panel" style="margin-top:20px; display:flex; flex-direction:column; flex:1;">
+            <h3 style="color:var(--alert-red); font-size:14px; border:1px solid var(--alert-red); padding:8px; text-align:center; margin-bottom:0;">SIGNAL FEED</h3>
+            
+            <div id="log-container">
+                <div class="log-entry" style="opacity:0.5; animation:none;">
+                    [SYSTEM] WIDE AREA SCAN... READY.
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="map-container">
+        <div class="radar-overlay"></div>
+        <div class="crosshair-h"></div>
+        <div class="crosshair-v"></div>
+        <div id="map"></div>
+    </div>
+
+    <script>
+        // ▼▼▼ [Base64 코드를 여기에 넣으세요] ▼▼▼
+        const SECRET_IMAGE_DATA = "data:image/png;base64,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"; 
+        // ▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲▲
+
+        const AGENTS = ["유준T", "은숙T", "곽규하", "라온제나"];
+        const MESSAGES = [
+            "헬로월드 방탈출 많관부~~",
+            "학교를 찾아가..",
+            "헬로월드 ㅎㅇㅌ"
+        ];
+
+        // [시작 지점]: 호치민 시내 (1군 시청 부근) - 학교에서 멀리 떨어짐
+        const startLat = 10.77610;
+        const startLng = 106.70110;
+
+        // [타겟 지점]: KIS (7군)
+        const targetLat = 10.72197;
+        const targetLng = 106.73250;
+        
+        // 맵 초기화 (시작 지점 기준, 줌 13)
+        const map = L.map('map', {
+            zoomControl: false, attributionControl: false, backgroundColor: '#000'
+        }).setView([startLat, startLng], 17);
+
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+        // 학교 구역 (초록색 박스) - 처음엔 안 보임
+        const bounds = [[10.72140, 106.73200], [10.72260, 106.73310]];
+        const targetBox = L.rectangle(bounds, {
+            color: "#00ff33", weight: 2, fillColor: "#00ff33", fillOpacity: 0.1, dashArray: '5, 5'
+        }).addTo(map);
+
+        targetBox.bindTooltip("TARGET ZONE", { permanent: true, direction: 'center', className: 'leaflet-popup-content-wrapper' });
+
+        let targetMarker = null;
+
+        // --- 스캔 실행 함수 ---
+        function executeScan(lat, lng) {
+            // 마커 표시
+            if(targetMarker) map.removeLayer(targetMarker);
+            const tacticalIcon = L.divIcon({
+                className: 'custom-div-icon',
+                html: `<div class="tactical-marker"><div class="tactical-ring"></div></div>`,
+                iconSize: [50, 50], iconAnchor: [25, 25]
+            });
+            targetMarker = L.marker([lat, lng], { icon: tacticalIcon }).addTo(map);
+
+            // 거리 계산 (타겟 좌표 기준)
+            const dist = Math.sqrt(Math.pow(lat - targetLat, 2) + Math.pow(lng - targetLng, 2));
+            const container = document.getElementById('log-container');
+            
+            // 기존 로그 삭제
+            container.innerHTML = "";
+
+            if (dist < 0.001) {
+                // 성공 (타겟 적중)
+                printSuccessLog(container);
+            } else {
+                // 실패 (0~5개 랜덤 로그)
+                printRandomLogs(container);
+            }
+        }
+
+        function printSuccessLog(container) {
+            const time = new Date().toLocaleTimeString();
+            let imgSource = SECRET_IMAGE_DATA || "https://upload.wikimedia.org/wikipedia/commons/d/d0/QR_code_for_mobile_English_Wikipedia.svg"; 
+            let warn = !SECRET_IMAGE_DATA ? "<div style='color:orange; font-size:10px;'>(Alert: Insert Base64)</div>" : "";
+
+            container.innerHTML = `
+                <div class="log-entry" style="border-left-color: #ff3333; background: rgba(255, 51, 51, 0.1);">
+                    <div class="log-meta">
+                        <span style="color:#ff3333; font-weight:bold;">[TARGET CONFIRMED]</span>
+                        <span>${time}</span>
+                    </div>
+                    <div style="color:#fff;">
+                        <strong>DECRYPTION SUCCESSFUL.</strong>
+                        <img src="${imgSource}" class="evidence-img">
+                        ${warn}
+                    </div>
+                </div>
+            `;
+        }
+
+        function printRandomLogs(container) {
+            const count = Math.floor(Math.random() * 6); // 0~5개
+            const time = new Date().toLocaleTimeString();
+
+            if (count === 0) {
+                container.innerHTML = `
+                    <div class="log-entry" style="border-left-color: #555; background: rgba(50,50,50,0.1); color: #888;">
+                        <div class="log-meta">
+                            <span>[SYSTEM]</span>
+                            <span>${time}</span>
+                        </div>
+                        NO SIGNAL DETECTED IN THIS SECTOR.
+                    </div>
+                `;
+                return;
+            }
+
+            let htmlBuffer = "";
+            for (let i = 0; i < count; i++) {
+                const randomAgent = AGENTS[Math.floor(Math.random() * AGENTS.length)];
+                const randomMsg = MESSAGES[Math.floor(Math.random() * MESSAGES.length)];
+                
+                htmlBuffer += `
+                    <div class="log-entry" style="border-left-color: #ffaa00; background: rgba(255, 170, 0, 0.05); animation-delay: ${i * 0.15}s;">
+                        <div class="log-meta">
+                            <span style="color:#ffaa00; font-weight:bold;">[${randomAgent}]</span>
+                            <span>${time}</span>
+                        </div>
+                        <div style="color:#ffcc66;">
+                            "${randomMsg}"
+                        </div>
+                    </div>
+                `;
+            }
+            container.innerHTML = htmlBuffer;
+        }
+
+        // --- 조작부 ---
+        function manualScan() {
+            const inLat = parseFloat(document.getElementById('latInput').value);
+            const inLng = parseFloat(document.getElementById('lngInput').value);
+
+            if (!inLat || !inLng) { alert("ENTER COORDINATES"); return; }
+
+            // 먼 곳에서 이동하므로 duration을 3초로 늘려 더 극적인 효과
+            map.flyTo([inLat, inLng], 18, { animate: true, duration: 3.0 });
+            
+            // 이동이 끝날 때쯤 스캔 실행
+            setTimeout(() => {
+                executeScan(inLat, inLng);
+            }, 3000);
+        }
+
+        map.on('click', function(e) {
+            const lat = parseFloat(e.latlng.lat.toFixed(5));
+            const lng = parseFloat(e.latlng.lng.toFixed(5));
+            
+            // 인풋박스에 좌표 자동 입력은 끄거나, 혹은 타겟이 아닐 땐 보여주기
+            document.getElementById('latInput').value = lat;
+            document.getElementById('lngInput').value = lng;
+            
+            executeScan(lat, lng);
+        });
+
+        targetBox.on('click', function(e) {
+            L.DomEvent.stopPropagation(e);
+            document.getElementById('latInput').value = targetLat;
+            document.getElementById('lngInput').value = targetLng;
+            executeScan(targetLat, targetLng);
+        });
+    </script>
+</body>
+</html>
